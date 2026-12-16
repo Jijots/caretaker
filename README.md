@@ -86,6 +86,8 @@ That is all, if you have Claude Code installed and signed in. The default provid
 
 To use a chat API instead, put `GROQ_API_KEY` or `OPENAI_API_KEY` in `.env` and pass `--provider groq` or `--provider openai`. Those paths run a hand-written tool-calling loop in `agent.ts` against sandboxed read-only tools in `tools.ts`.
 
+To use the signed-in Codex CLI without an API key or Ollama, run `npm run scan -- /path/to/site --all --provider codex --model gpt-6-sol --concurrency 3 --out report.md`. Each check runs with the Codex CLI's read-only sandbox and a JSON response schema. This provider requires the Codex CLI to be installed and signed in.
+
 To run entirely offline, with nothing sent to any API, point it at a local model instead:
 
 ```bash
@@ -108,10 +110,11 @@ By default it runs the seven checks that matter most. `--all` runs all 34.
 |---|---|
 | `--all` | every check |
 | `--only <ids>` | specific checks or a category |
-| `--provider <name>` | `claude` (default), `groq`, `openai`, or `local` |
-| `--model <name>` | default `sonnet` |
+| `--provider <name>` | `claude` (default), `codex`, `groq`, `openai`, or `local` |
+| `--model <name>` | default `sonnet` for Claude, `gpt-6-sol` for Codex |
 | `--base-url <url>` | `local` provider only, default `http://localhost:11434/v1` |
-| `--timeout <s>` | per check, claude provider. Default 240 |
+| `--timeout <s>` | per check, Claude or Codex provider. Default 240 |
+| `--concurrency <n>` | parallel checks, up to 4. Default 1 |
 | `--max-tools <n>` | tool calls per check, api providers. Default 12 |
 | `--out <file.md>` | write a markdown report |
 | `--verbose` | print each tool call as it happens |
