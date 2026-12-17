@@ -7,6 +7,7 @@ import { CHECKS, CRITICAL_7, type Check } from "./checklist.js";
 import { Sandbox } from "./tools.js";
 import { runCheck, type CheckResult } from "./agent.js";
 import { runCheckViaClaude } from "./claude-runner.js";
+import { runCheckViaCodex } from "./codex-runner.js";
 import { renderConsole, renderMarkdown } from "./report.js";
 import { initChallenge, getStoredChallenge, checkChallenge } from "./verify.js";
 import { runNuclei, renderPentestConsole, renderPentestMarkdown } from "./pentest.js";
@@ -52,8 +53,8 @@ async function main() {
   const groqKey = process.env.GROQ_API_KEY;
   const openaiKey = process.env.OPENAI_API_KEY;
 
-  let provider: "claude" | "groq" | "openai" | "local";
-  if (forced === "claude" || forced === "groq" || forced === "openai" || forced === "local") provider = forced;
+  let provider: "claude" | "codex" | "groq" | "openai" | "local";
+  if (forced === "claude" || forced === "codex" || forced === "groq" || forced === "openai" || forced === "local") provider = forced;
   else provider = "claude";
 
   let key: string | undefined;
@@ -71,6 +72,8 @@ async function main() {
     key = process.env.LOCAL_API_KEY || "local";
     baseURL = process.env.LOCAL_BASE_URL || arg("base-url") || "http://localhost:11434/v1";
     defaultModel = process.env.MODEL || "llama3.1";
+  } else if (provider === "codex") {
+    defaultModel = "gpt-6-sol";
   }
   if ((provider === "groq" || provider === "openai") && !key) {
     console.error(`${C.red}${provider.toUpperCase()}_API_KEY is not set.${C.reset} Or drop --provider to use Claude Code.`);
@@ -92,24 +95,27 @@ async function main() {
   }
 
   const sb = new Sandbox(root);
-  const client = provider === "claude" ? null : new OpenAI({ apiKey: key!, baseURL });
+  const client = provider === "claude" || provider === "codex" ? null : new OpenAI({ apiKey: key!, baseURL });
 
   console.log("");
   console.log(`${C.bold}Security pass${C.reset} ${C.grey}${root}${C.reset}`);
   console.log(`${C.grey}${checks.length} checks · ${provider}/${model} · read-only, nothing will be modified${C.reset}`);
   console.log("");
 
-  const results: CheckResult[] = [];
-  for (let i = 0; i < checks.length; i++) {
+  const results: CheckResult[] = new Array(checks.length);
+  const concurrency = Math.max(1, Math.min(4, Number(arg("concurrency", "1")) || 1));
+  let cursor = 0;
+  const worker = async () => { while (cursor < checks.length) {
+    const i = cursor++;
     const check = checks[i];
     process.stdout.write(`${C.grey}[${i + 1}/${checks.length}]${C.reset} ${check.id} ${check.title}\n`);
 
     if (check.verifiable === "manual") {
-      results.push({
+      results[i] = {
         check, status: "unverified", findings: [],
         couldNotVerify: ["Not decidable from a repository."],
         notes: check.detect, toolCalls: 0,
-      });
+      };
       console.log(`${C.grey}    skipped, not visible from code${C.reset}`);
       continue;
     }
@@ -117,8 +123,10 @@ async function main() {
     const step = (m: string) => { if (flag("verbose")) console.log(`${C.grey}${m}${C.reset}`); };
     const r = provider === "claude"
       ? await runCheckViaClaude(model, root, check, Number(arg("timeout", "240")) * 1000, step)
-      : await runCheck(client!, model, sb, check, maxToolCalls, step);
-    results.push(r);
+      : provider === "codex"
+        ? await runCheckViaCodex(model, root, check, Number(arg("timeout", "240")) * 1000, step)
+        : await runCheck(client!, model, sb, check, maxToolCalls, step);
+    results[i] = r;
 
     const mark =
       r.status === "findings" ? `${C.red}${r.findings.length} finding(s)${C.reset}`
@@ -126,7 +134,8 @@ async function main() {
       : r.status === "error" ? `${C.red}error: ${r.error}${C.reset}`
       : `${C.grey}${r.status}${C.reset}`;
     console.log(`${C.grey}    ${r.toolCalls} tool calls ·${C.reset} ${mark}`);
-  }
+  } };
+  await Promise.all(Array.from({ length: Math.min(concurrency, checks.length) }, worker));
 
   console.log(renderConsole(results, root));
 
@@ -234,10 +243,11 @@ STATIC SCAN, reads a local directory, never modifies anything
 Options
   --all                 run every check (default: the 7 that matter most)
   --only <ids>          run specific checks, e.g. --only AUTH-03,IO-01
-  --provider <name>     claude (default, uses your Claude subscription), groq, openai, or local
-  --model <name>        default sonnet on claude, gpt-4o on openai, llama3.1 on local
+  --provider <name>     claude (default), codex, groq, openai, or local
+  --model <name>        default sonnet on claude, gpt-6-sol on codex, gpt-4o on openai
   --base-url <url>      local provider only, default http://localhost:11434/v1 (Ollama)
-  --timeout <seconds>   per check, claude provider only. Default 240
+  --timeout <seconds>   per check, claude and codex providers. Default 240
+  --concurrency <n>    parallel checks, up to 4. Default 1
   --max-tools <n>       tool calls allowed per check, default 12
   --out <file.md>       write a markdown report
   --verbose             print every tool call as it happens
