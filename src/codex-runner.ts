@@ -6,6 +6,7 @@ import path from 'node:path';
 import type { Check } from './checklist.js';
 import type { CheckResult, Finding } from './agent.js';
 import { buildPrompt } from './claude-runner.js';
+import { buildCodexEvidence } from './codex-evidence.js';
 
 const resultSchema = {
   type: 'object',
@@ -44,6 +45,7 @@ export async function runCheckViaCodex(
   const schemaFile = path.join(temp, 'schema.json');
   const resultFile = path.join(temp, 'result.json');
   await writeFile(schemaFile, JSON.stringify(resultSchema));
+  const packet = await buildCodexEvidence(root, check);
 
   const args = [
     'exec', '--model', model, '--sandbox', 'read-only', '--ephemeral',
@@ -51,7 +53,7 @@ export async function runCheckViaCodex(
     '--cd', root, '--output-schema', schemaFile,
     '--output-last-message', resultFile, '-',
   ];
-  onStep?.(`    codex exec --model ${model} --sandbox read-only`);
+  onStep?.(`    codex exec --model ${model} --sandbox read-only (${packet.included.length} source files supplied)`);
 
   let code = -1;
   let stderr = '';
@@ -68,7 +70,7 @@ export async function runCheckViaCodex(
         clearTimeout(timer);
         resolve({ code: exitCode ?? -1, stderr });
       });
-      child.stdin.end(buildPrompt(check));
+      child.stdin.end(`${buildPrompt(check)}\n\nThe file-reading tools are unavailable in this environment. Judge only the supplied source evidence below. Do not call any tools.\n${packet.text}`);
     }));
 
     if (code !== 0) {
@@ -90,7 +92,12 @@ export async function runCheckViaCodex(
     let status = parsed.status as CheckResult['status'];
     if (findings.length && status !== 'not_applicable') status = 'findings';
     if (!findings.length && status === 'findings') status = 'unverified';
-    return { check, status, findings, couldNotVerify: parsed.couldNotVerify ?? [],
+    const couldNotVerify = [...(parsed.couldNotVerify ?? [])];
+    if (packet.omitted.length) {
+      couldNotVerify.push(`${packet.omitted.length} source files did not fit in the evidence packet: ${packet.omitted.slice(0, 8).join(', ')}${packet.omitted.length > 8 ? ', …' : ''}`);
+      if (status === 'clean') status = 'unverified';
+    }
+    return { check, status, findings, couldNotVerify,
       notes: String(parsed.notes ?? ''), toolCalls: 0 };
   } catch (error) {
     return { check, status: 'error', findings: [], couldNotVerify: [], notes: '', toolCalls: 0,

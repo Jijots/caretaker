@@ -86,7 +86,7 @@ That is all, if you have Claude Code installed and signed in. The default provid
 
 To use a chat API instead, put `GROQ_API_KEY` or `OPENAI_API_KEY` in `.env` and pass `--provider groq` or `--provider openai`. Those paths run a hand-written tool-calling loop in `agent.ts` against sandboxed read-only tools in `tools.ts`.
 
-To use the signed-in Codex CLI without an API key or Ollama, run `npm run scan -- /path/to/site --all --provider codex --model gpt-6-sol --concurrency 3 --out report.md`. Each check runs with the Codex CLI's read-only sandbox and a JSON response schema. This provider requires the Codex CLI to be installed and signed in.
+To use the signed-in Codex CLI without an API key or Ollama, run `npm run scan -- /path/to/site --all --provider codex --model gpt-6-sol --concurrency 3 --out report.md`. Caretaker supplies redacted, line-numbered source evidence to each check, so scans also work when Codex's shell cannot read files. The Codex CLI runs in its read-only sandbox with a JSON response schema. If source files do not fit in the evidence packet, a clean result is downgraded to unverified. This provider requires the Codex CLI to be installed and signed in.
 
 To run entirely offline, with nothing sent to any API, point it at a local model instead:
 
